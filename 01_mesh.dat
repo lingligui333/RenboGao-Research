@@ -1,0 +1,18 @@
+model new
+model title 'CAES G2 - conforming mesh'
+model large-strain off
+model configure thermal
+model thermal active off
+program call 'geometry_parameters.fis'
+program call '00_parameters.fis'
+zone import 'cavern.f3grid' use-given-ids
+; Entire domain is intact rock before excavation.
+zone cmodel assign strain-softening
+zone property density [rho_r] young [er] poisson [nur] cohesion [cr] friction [phir] tension [tr] dilation [psir]
+; no softening tables -> constant strength (verify against MC)
+zone gridpoint fix velocity-x range position-x [-half_width] [-half_width]
+zone gridpoint fix velocity-x range position-x [half_width] [half_width]
+zone gridpoint fix velocity-z range position-z [bottom_depth] [bottom_depth]
+; plane strain throughout solid mesh
+zone gridpoint fix velocity-y
+model save '01_mesh'

@@ -1,0 +1,17 @@
+; Run only after pressure ramp is converged AND initial structural checks pass.
+model restore '03_operation_initial'
+model thermal active off
+zone thermal cmodel assign isotropic range group 'Rock'
+zone thermal property conductivity [kr] specific-heat [cpr] expansion [ar] range group 'Rock'
+zone thermal cmodel assign isotropic range group 'Concrete'
+zone thermal property conductivity [kc] specific-heat [cpc] expansion [ac] range group 'Concrete'
+zone gridpoint initialize temperature [tinf]
+; Constant far-field temperature, axial boundaries adiabatic (default).
+zone gridpoint fix temperature [tinf] range position-x [-half_width] [-half_width]
+zone gridpoint fix temperature [tinf] range position-x [half_width] [half_width]
+zone gridpoint fix temperature [tinf] range position-z [bottom_depth] [bottom_depth]
+zone gridpoint fix temperature [tinf] range position-z 0 0
+zone thermal implicit on
+program call '05_thermal.fis'
+[thermal_setup]
+model save '05_thermal_ready'

@@ -1,0 +1,224 @@
+; V2: fix duplicate local declarations in all export functions.
+; Stage 06C: matched elastic/EP control at 0.25 MPa.
+; Existing EP states are read only. One new elastic solve. No change to material strengths.
+; Reference extras 95-97 construction, 98-100 pre-pressure. Do not overwrite EP references.
+; Output CSVs are replaced each run; original SAV files are preserved.
+model restore '06B_G2_EP_v2_baseline'
+fish define a06_setup
+    global a06_case = 'EP_zero'
+    global a06_mode = 'write'
+    s05_pressure = 0.0
+end
+[a06_setup]
+fish define a06_export
+    s05_measure
+    s05_recover
+    c06_measure
+    c06_screen
+    local ff = file.open('06C_G2_matched_summary.csv',a06_mode,'text')
+    local ll = list
+    if a06_mode = 'write' then
+        ll = list.append(ll,'case,pressure_diff_MPa,zone_ratio,struct_ratio,steel_vm_MPa,concrete_max_MPa,steel_ur_min_mm,steel_ur_max_mm,steel_ur_mean_mm,rock_now,rock_ever,rock_new_construction,rock_new_operation,rock_op_dEpS,rock_op_dEpT,normal_mean_MPa,shear_max_MPa,shear_disp_max_mm,friction_util_max,concrete_tension_plastic,concrete_shear_plastic,invalid_recovery,status')
+    endif
+    local row = string.build('%1,%2,%3,%4,%5,%6,%7,%8,%9',a06_case,s05_pressure/1.0e6,s05_rz,s05_rs,s05_vm/1.0e6,s05_ct/1.0e6,s05_umin*1000.0,s05_umax*1000.0,s05_uavg*1000.0)
+    row = row+','+string.build('%1,%2,%3,%4,%5,%6,%7',s05_rnow,s05_rever,s05_rnew,c06_op_new,c06_op_rs,c06_op_rt,s05_cavg/1.0e6)
+    row = row+','+string.build('%1,%2,%3,%4,%5,%6,%7',s05_tau/1.0e6,s05_slip*1000.0,s05_eta,c06_nt,c06_ns,s05_invalid,s05_status)
+    ll = list.append(ll,row)
+    file.write(ff,ll)
+    file.close(ff)
+    ff = file.open('06C_G2_matched_rock.csv',a06_mode,'text')
+    ll = list
+    if a06_mode = 'write' then
+        ll = list.append(ll,'case,zone_id,x_m,y_m,z_m,r_m,volume_m3,state_any,state_average,construction_state,operation_state,ep_s,ep_t,delta_ep_s_operation,delta_ep_t_operation,sigma1_MPa,sigma3_MPa')
+        file.write(ff,ll)
+    endif
+    loop foreach local zz zone.list
+        if zone.isgroup(zz,'Rock') then
+            local cp = zone.pos(zz)
+            local dx = cp->x
+            local dz = cp->z+110.0
+            local rr = math.sqrt(dx*dx+dz*dz)
+            local es = zone.prop(zz,'strain-shear-plastic')
+            local et = zone.prop(zz,'strain-tension-plastic')
+            row = string.build('%1,%2,%3,%4,%5,%6,%7,%8,%9',a06_case,zone.id(zz),cp->x,cp->y,cp->z,rr,zone.vol(zz),math.and(zone.state(zz,false),15),math.and(zone.state(zz,true),15))
+            row = row+','+string.build('%1,%2,%3,%4,%5,%6,%7,%8',zone.extra(zz,95),zone.extra(zz,98),es,et,es-zone.extra(zz,99),et-zone.extra(zz,100),zone.stress.max(zz)/1.0e6,zone.stress.min(zz)/1.0e6)
+            ll = list
+            ll = list.append(ll,row)
+            file.write(ff,ll)
+        endif
+    endloop
+    file.close(ff)
+    ff = file.open('06C_G2_matched_steel_nodes.csv',a06_mode,'text')
+    ll = list
+    if a06_mode = 'write' then
+        ll = list.append(ll,'case,x_ref_m,y_ref_m,z_ref_m,ux_mm,uz_mm,ur_mm')
+        file.write(ff,ll)
+    endif
+    loop foreach local nn struct.node.list
+        local pp = struct.node.pos.reference(nn)
+        local ux = struct.node.disp.global(nn,1)
+        local uz = struct.node.disp.global(nn,3)
+        local ndx = pp->x
+        local ndz = pp->z+110.0
+        local nrr = math.sqrt(ndx*ndx+ndz*ndz)
+        local ur = (ndx*ux+ndz*uz)/nrr
+        row = string.build('%1,%2,%3,%4,%5,%6,%7',a06_case,pp->x,pp->y,pp->z,ux*1000.0,uz*1000.0,ur*1000.0)
+        ll = list
+        ll = list.append(ll,row)
+        file.write(ff,ll)
+    endloop
+    file.close(ff)
+    io.out(string.build('06C %1: p=%2 MPa; new rock=%3; dEpS=%4; steel VM=%5 MPa; status=%6',a06_case,s05_pressure/1.0e6,c06_op_new,c06_op_rs,s05_vm/1.0e6,s05_status))
+end
+[a06_export]
+
+model restore '06B_G2_EP_v2_stop'
+fish define a06_setup
+    global a06_case = 'EP_025'
+    global a06_mode = 'append'
+    s05_pressure = 250000.0
+end
+[a06_setup]
+fish define a06_export
+    s05_measure
+    s05_recover
+    c06_measure
+    c06_screen
+    local ff = file.open('06C_G2_matched_summary.csv',a06_mode,'text')
+    local ll = list
+    if a06_mode = 'write' then
+        ll = list.append(ll,'case,pressure_diff_MPa,zone_ratio,struct_ratio,steel_vm_MPa,concrete_max_MPa,steel_ur_min_mm,steel_ur_max_mm,steel_ur_mean_mm,rock_now,rock_ever,rock_new_construction,rock_new_operation,rock_op_dEpS,rock_op_dEpT,normal_mean_MPa,shear_max_MPa,shear_disp_max_mm,friction_util_max,concrete_tension_plastic,concrete_shear_plastic,invalid_recovery,status')
+    endif
+    local row = string.build('%1,%2,%3,%4,%5,%6,%7,%8,%9',a06_case,s05_pressure/1.0e6,s05_rz,s05_rs,s05_vm/1.0e6,s05_ct/1.0e6,s05_umin*1000.0,s05_umax*1000.0,s05_uavg*1000.0)
+    row = row+','+string.build('%1,%2,%3,%4,%5,%6,%7',s05_rnow,s05_rever,s05_rnew,c06_op_new,c06_op_rs,c06_op_rt,s05_cavg/1.0e6)
+    row = row+','+string.build('%1,%2,%3,%4,%5,%6,%7',s05_tau/1.0e6,s05_slip*1000.0,s05_eta,c06_nt,c06_ns,s05_invalid,s05_status)
+    ll = list.append(ll,row)
+    file.write(ff,ll)
+    file.close(ff)
+    ff = file.open('06C_G2_matched_rock.csv',a06_mode,'text')
+    ll = list
+    if a06_mode = 'write' then
+        ll = list.append(ll,'case,zone_id,x_m,y_m,z_m,r_m,volume_m3,state_any,state_average,construction_state,operation_state,ep_s,ep_t,delta_ep_s_operation,delta_ep_t_operation,sigma1_MPa,sigma3_MPa')
+        file.write(ff,ll)
+    endif
+    loop foreach local zz zone.list
+        if zone.isgroup(zz,'Rock') then
+            local cp = zone.pos(zz)
+            local dx = cp->x
+            local dz = cp->z+110.0
+            local rr = math.sqrt(dx*dx+dz*dz)
+            local es = zone.prop(zz,'strain-shear-plastic')
+            local et = zone.prop(zz,'strain-tension-plastic')
+            row = string.build('%1,%2,%3,%4,%5,%6,%7,%8,%9',a06_case,zone.id(zz),cp->x,cp->y,cp->z,rr,zone.vol(zz),math.and(zone.state(zz,false),15),math.and(zone.state(zz,true),15))
+            row = row+','+string.build('%1,%2,%3,%4,%5,%6,%7,%8',zone.extra(zz,95),zone.extra(zz,98),es,et,es-zone.extra(zz,99),et-zone.extra(zz,100),zone.stress.max(zz)/1.0e6,zone.stress.min(zz)/1.0e6)
+            ll = list
+            ll = list.append(ll,row)
+            file.write(ff,ll)
+        endif
+    endloop
+    file.close(ff)
+    ff = file.open('06C_G2_matched_steel_nodes.csv',a06_mode,'text')
+    ll = list
+    if a06_mode = 'write' then
+        ll = list.append(ll,'case,x_ref_m,y_ref_m,z_ref_m,ux_mm,uz_mm,ur_mm')
+        file.write(ff,ll)
+    endif
+    loop foreach local nn struct.node.list
+        local pp = struct.node.pos.reference(nn)
+        local ux = struct.node.disp.global(nn,1)
+        local uz = struct.node.disp.global(nn,3)
+        local ndx = pp->x
+        local ndz = pp->z+110.0
+        local nrr = math.sqrt(ndx*ndx+ndz*ndz)
+        local ur = (ndx*ux+ndz*uz)/nrr
+        row = string.build('%1,%2,%3,%4,%5,%6,%7',a06_case,pp->x,pp->y,pp->z,ux*1000.0,uz*1000.0,ur*1000.0)
+        ll = list
+        ll = list.append(ll,row)
+        file.write(ff,ll)
+    endloop
+    file.close(ff)
+    io.out(string.build('06C %1: p=%2 MPa; new rock=%3; dEpS=%4; steel VM=%5 MPa; status=%6',a06_case,s05_pressure/1.0e6,c06_op_new,c06_op_rs,s05_vm/1.0e6,s05_status))
+end
+[a06_export]
+
+model restore '06B_G2_elastic_zero_HP'
+[c06_operation_reference]
+fish define a06_setup
+    global a06_case = 'EL_zero'
+    global a06_mode = 'append'
+    s05_pressure = 0.0
+end
+[a06_setup]
+fish define a06_export
+    s05_measure
+    s05_recover
+    c06_measure
+    c06_screen
+    local ff = file.open('06C_G2_matched_summary.csv',a06_mode,'text')
+    local ll = list
+    if a06_mode = 'write' then
+        ll = list.append(ll,'case,pressure_diff_MPa,zone_ratio,struct_ratio,steel_vm_MPa,concrete_max_MPa,steel_ur_min_mm,steel_ur_max_mm,steel_ur_mean_mm,rock_now,rock_ever,rock_new_construction,rock_new_operation,rock_op_dEpS,rock_op_dEpT,normal_mean_MPa,shear_max_MPa,shear_disp_max_mm,friction_util_max,concrete_tension_plastic,concrete_shear_plastic,invalid_recovery,status')
+    endif
+    local row = string.build('%1,%2,%3,%4,%5,%6,%7,%8,%9',a06_case,s05_pressure/1.0e6,s05_rz,s05_rs,s05_vm/1.0e6,s05_ct/1.0e6,s05_umin*1000.0,s05_umax*1000.0,s05_uavg*1000.0)
+    row = row+','+string.build('%1,%2,%3,%4,%5,%6,%7',s05_rnow,s05_rever,s05_rnew,c06_op_new,c06_op_rs,c06_op_rt,s05_cavg/1.0e6)
+    row = row+','+string.build('%1,%2,%3,%4,%5,%6,%7',s05_tau/1.0e6,s05_slip*1000.0,s05_eta,c06_nt,c06_ns,s05_invalid,s05_status)
+    ll = list.append(ll,row)
+    file.write(ff,ll)
+    file.close(ff)
+    ff = file.open('06C_G2_matched_rock.csv',a06_mode,'text')
+    ll = list
+    if a06_mode = 'write' then
+        ll = list.append(ll,'case,zone_id,x_m,y_m,z_m,r_m,volume_m3,state_any,state_average,construction_state,operation_state,ep_s,ep_t,delta_ep_s_operation,delta_ep_t_operation,sigma1_MPa,sigma3_MPa')
+        file.write(ff,ll)
+    endif
+    loop foreach local zz zone.list
+        if zone.isgroup(zz,'Rock') then
+            local cp = zone.pos(zz)
+            local dx = cp->x
+            local dz = cp->z+110.0
+            local rr = math.sqrt(dx*dx+dz*dz)
+            local es = zone.prop(zz,'strain-shear-plastic')
+            local et = zone.prop(zz,'strain-tension-plastic')
+            row = string.build('%1,%2,%3,%4,%5,%6,%7,%8,%9',a06_case,zone.id(zz),cp->x,cp->y,cp->z,rr,zone.vol(zz),math.and(zone.state(zz,false),15),math.and(zone.state(zz,true),15))
+            row = row+','+string.build('%1,%2,%3,%4,%5,%6,%7,%8',zone.extra(zz,95),zone.extra(zz,98),es,et,es-zone.extra(zz,99),et-zone.extra(zz,100),zone.stress.max(zz)/1.0e6,zone.stress.min(zz)/1.0e6)
+            ll = list
+            ll = list.append(ll,row)
+            file.write(ff,ll)
+        endif
+    endloop
+    file.close(ff)
+    ff = file.open('06C_G2_matched_steel_nodes.csv',a06_mode,'text')
+    ll = list
+    if a06_mode = 'write' then
+        ll = list.append(ll,'case,x_ref_m,y_ref_m,z_ref_m,ux_mm,uz_mm,ur_mm')
+        file.write(ff,ll)
+    endif
+    loop foreach local nn struct.node.list
+        local pp = struct.node.pos.reference(nn)
+        local ux = struct.node.disp.global(nn,1)
+        local uz = struct.node.disp.global(nn,3)
+        local ndx = pp->x
+        local ndz = pp->z+110.0
+        local nrr = math.sqrt(ndx*ndx+ndz*ndz)
+        local ur = (ndx*ux+ndz*uz)/nrr
+        row = string.build('%1,%2,%3,%4,%5,%6,%7',a06_case,pp->x,pp->y,pp->z,ux*1000.0,uz*1000.0,ur*1000.0)
+        ll = list
+        ll = list.append(ll,row)
+        file.write(ff,ll)
+    endloop
+    file.close(ff)
+    io.out(string.build('06C %1: p=%2 MPa; new rock=%3; dEpS=%4; steel VM=%5 MPa; status=%6',a06_case,s05_pressure/1.0e6,c06_op_new,c06_op_rs,s05_vm/1.0e6,s05_status))
+end
+[a06_export]
+
+; Matched elastic pressure increment; same pressure and solve criterion as EP.
+fish define a06_setup
+    global a06_case = 'EL_025'
+    global a06_mode = 'append'
+    s05_pressure = 250000.0
+end
+[a06_setup]
+structure liner apply [-s05_pressure] range group 'Steel'
+model solve ratio-average 1.0e-7 cycles 100000
+[a06_export]
+model save '06C_G2_elastic_025_audit'

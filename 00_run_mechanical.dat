@@ -1,0 +1,5 @@
+; Recommended: call files individually until each stage is verified.
+program call '01_mesh.dat'
+program call '02_stress_excavation.dat'
+program call '03_lining.dat'
+; Intentionally stop at small-pressure check; do not blindly load 12 MPa.

@@ -1,0 +1,24 @@
+; Run only after checking 03_pressure_check; restore unloaded lined state.
+model restore '03_lined'
+fish define ramp_initial_pressure
+    global pnet_now = 0.0
+    global ramp_ok = 1
+    loop while pnet_now < pinit-pext
+        pnet_now = math.min(pnet_now+rampstep,pinit-pext)
+        command
+            structure liner apply [-pnet_now] range group 'Steel'
+            model solve ratio-average [eqtol] cycles [maxcycles]
+        end_command
+        if math.max(zone.mech.ratio.avg,struct.mech.ratio.avg) > eqtol then
+            ramp_ok = 0
+            io.out('STOP: initial pressure ramp not converged; inspect before proceeding.')
+            exit loop
+        endif
+    end_loop
+    if ramp_ok = 1 then
+        command
+            model save '03_operation_initial'
+        end_command
+    endif
+end
+[ramp_initial_pressure]

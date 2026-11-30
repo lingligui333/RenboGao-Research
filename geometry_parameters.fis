@@ -1,0 +1,10 @@
+fish define geometry_parameters
+    global depth = 110
+    global half_width = 80
+    global bottom_depth = -190
+    global slice_length = 1
+    global inner_radius = 7.5
+    global wall_radius = 7.52
+    global exc_radius = 8
+end
+[geometry_parameters]

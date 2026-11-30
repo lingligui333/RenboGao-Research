@@ -1,0 +1,187 @@
+; Stage 06A: independent single-zone constitutive checks. SI units.
+; Save current work before calling. The tests do not overwrite cavern files.
+
+model new
+model large-strain off
+zone create brick size 1 1 1
+zone cmodel assign strain-softening
+zone property density 2400 young 32.5e9 poisson 0.20 cohesion 5513695.0707609262 friction 30 dilation 0 tension 1.71e6
+zone gridpoint fix velocity-x range position-x 0
+zone gridpoint fix velocity-y range position-y 0
+zone gridpoint fix velocity-z range position-z 0
+
+fish define c06_setup
+    global c06_z = zone.near(vector(0.5,0.5,0.5))
+    global c06_gp = gp.near(vector(0,0,1))
+    global c06_step = 0
+    global c06_phase = 'loading'
+    global c06_peak = 0.0
+    global c06_lat = 0.0
+    global c06_et = 0.0
+    global c06_es = 0.0
+    global c06_bad = 0
+    global c06_slope = 0.0
+    local ff = file.open('06A_G2_tension_coupon.csv','write','text')
+    local ll = list
+    ll = list.append(ll,'step,phase,axial_strain,sigma_z_MPa,sigma_x_MPa,sigma_y_MPa,tensile_plastic_strain,shear_plastic_strain,state,zone_ratio')
+    file.write(ff,ll)
+    file.close(ff)
+end
+[c06_setup]
+fish define c06_write
+    c06_peak = math.max(c06_peak,math.abs(zone.stress.zz(c06_z)))
+    c06_lat = math.max(c06_lat,math.abs(zone.stress.xx(c06_z)))
+    c06_lat = math.max(c06_lat,math.abs(zone.stress.yy(c06_z)))
+    c06_et = math.max(c06_et,zone.prop(c06_z,'strain-tension-plastic'))
+    c06_es = math.max(c06_es,zone.prop(c06_z,'strain-shear-plastic'))
+    if c06_step > 0 then
+        if zone.mech.ratio.avg > 1.0e-7 then
+            c06_bad = c06_bad+1
+        endif
+    endif
+    if c06_step = 1 then
+        if math.abs(gp.disp.z(c06_gp)) > 1.0e-12 then
+            c06_slope = zone.stress.zz(c06_z)/gp.disp.z(c06_gp)
+        endif
+    endif
+    local line = string.build('%1,%2,%3,%4,%5,%6,%7,%8,%9,%10',c06_step,c06_phase,gp.disp.z(c06_gp),zone.stress.zz(c06_z)/1.0e6,zone.stress.xx(c06_z)/1.0e6,zone.stress.yy(c06_z)/1.0e6,zone.prop(c06_z,'strain-tension-plastic'),zone.prop(c06_z,'strain-shear-plastic'),zone.state(c06_z,false),zone.mech.ratio.avg)
+    local ff = file.open('06A_G2_tension_coupon.csv','append','text')
+    local ll = list
+    ll = list.append(ll,line)
+    file.write(ff,ll)
+    file.close(ff)
+end
+fish define c06_run
+    c06_write
+    loop local ii (1,24)
+        c06_step = ii
+        local vv = 1*1.0e-7
+        if ii > 20 then
+            c06_phase = 'unloading'
+            vv = -vv
+        endif
+        command
+            zone gridpoint fix velocity-z [vv] range position-z 1
+            model cycle 100
+            zone gridpoint fix velocity-z 0 range position-z 1
+            model solve ratio-average 1.0e-7 cycles 2000
+        endcommand
+        c06_write
+    endloop
+end
+[c06_run]
+fish define c06_check
+    local result = 'PASS'
+    if math.abs(c06_peak/1.0e6-1.71) > 0.034200 then
+        result = 'REVIEW'
+    endif
+    if math.abs(c06_slope/1.0e9-32.5) > 1.625 then
+        result = 'REVIEW'
+    endif
+    if c06_lat > 20000.0 then
+        result = 'REVIEW'
+    endif
+    if c06_et <= 1.0e-10 then
+        result = 'REVIEW'
+    endif
+    if c06_bad > 0 then
+        result = 'REVIEW'
+    endif
+    io.out(string.build('COUPON tension: %1; peak magnitude=%2 MPa; first slope=%3 GPa; lateral max=%4 MPa; EpT=%5; EpS=%6; unconverged rows=%7',result,c06_peak/1.0e6,c06_slope/1.0e9,c06_lat/1.0e6,c06_et,c06_es,c06_bad))
+end
+[c06_check]
+model save '06A_G2_tension_coupon'
+
+model new
+model large-strain off
+zone create brick size 1 1 1
+zone cmodel assign strain-softening
+zone property density 2400 young 32.5e9 poisson 0.20 cohesion 5513695.0707609262 friction 30 dilation 0 tension 1.71e6
+zone gridpoint fix velocity-x range position-x 0
+zone gridpoint fix velocity-y range position-y 0
+zone gridpoint fix velocity-z range position-z 0
+
+fish define c06_setup
+    global c06_z = zone.near(vector(0.5,0.5,0.5))
+    global c06_gp = gp.near(vector(0,0,1))
+    global c06_step = 0
+    global c06_phase = 'loading'
+    global c06_peak = 0.0
+    global c06_lat = 0.0
+    global c06_et = 0.0
+    global c06_es = 0.0
+    global c06_bad = 0
+    global c06_slope = 0.0
+    local ff = file.open('06A_G2_compression_coupon.csv','write','text')
+    local ll = list
+    ll = list.append(ll,'step,phase,axial_strain,sigma_z_MPa,sigma_x_MPa,sigma_y_MPa,tensile_plastic_strain,shear_plastic_strain,state,zone_ratio')
+    file.write(ff,ll)
+    file.close(ff)
+end
+[c06_setup]
+fish define c06_write
+    c06_peak = math.max(c06_peak,math.abs(zone.stress.zz(c06_z)))
+    c06_lat = math.max(c06_lat,math.abs(zone.stress.xx(c06_z)))
+    c06_lat = math.max(c06_lat,math.abs(zone.stress.yy(c06_z)))
+    c06_et = math.max(c06_et,zone.prop(c06_z,'strain-tension-plastic'))
+    c06_es = math.max(c06_es,zone.prop(c06_z,'strain-shear-plastic'))
+    if c06_step > 0 then
+        if zone.mech.ratio.avg > 1.0e-7 then
+            c06_bad = c06_bad+1
+        endif
+    endif
+    if c06_step = 1 then
+        if math.abs(gp.disp.z(c06_gp)) > 1.0e-12 then
+            c06_slope = zone.stress.zz(c06_z)/gp.disp.z(c06_gp)
+        endif
+    endif
+    local line = string.build('%1,%2,%3,%4,%5,%6,%7,%8,%9,%10',c06_step,c06_phase,gp.disp.z(c06_gp),zone.stress.zz(c06_z)/1.0e6,zone.stress.xx(c06_z)/1.0e6,zone.stress.yy(c06_z)/1.0e6,zone.prop(c06_z,'strain-tension-plastic'),zone.prop(c06_z,'strain-shear-plastic'),zone.state(c06_z,false),zone.mech.ratio.avg)
+    local ff = file.open('06A_G2_compression_coupon.csv','append','text')
+    local ll = list
+    ll = list.append(ll,line)
+    file.write(ff,ll)
+    file.close(ff)
+end
+fish define c06_run
+    c06_write
+    loop local ii (1,130)
+        c06_step = ii
+        local vv = -1*1.0e-7
+        if ii > 120 then
+            c06_phase = 'unloading'
+            vv = -vv
+        endif
+        command
+            zone gridpoint fix velocity-z [vv] range position-z 1
+            model cycle 100
+            zone gridpoint fix velocity-z 0 range position-z 1
+            model solve ratio-average 1.0e-7 cycles 2000
+        endcommand
+        c06_write
+    endloop
+end
+[c06_run]
+fish define c06_check
+    local result = 'PASS'
+    if math.abs(c06_peak/1.0e6-19.1) > 0.382000 then
+        result = 'REVIEW'
+    endif
+    if math.abs(c06_slope/1.0e9-32.5) > 1.625 then
+        result = 'REVIEW'
+    endif
+    if c06_lat > 20000.0 then
+        result = 'REVIEW'
+    endif
+    if c06_es <= 1.0e-10 then
+        result = 'REVIEW'
+    endif
+    if c06_bad > 0 then
+        result = 'REVIEW'
+    endif
+    io.out(string.build('COUPON compression: %1; peak magnitude=%2 MPa; first slope=%3 GPa; lateral max=%4 MPa; EpT=%5; EpS=%6; unconverged rows=%7',result,c06_peak/1.0e6,c06_slope/1.0e9,c06_lat/1.0e6,c06_et,c06_es,c06_bad))
+end
+[c06_check]
+model save '06A_G2_compression_coupon'
+
+; Return to the existing elastic cavern model.
+model restore '03_lined'

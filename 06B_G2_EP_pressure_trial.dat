@@ -1,0 +1,358 @@
+; Exploratory constant-strength SSoft concrete; no tensile softening.
+; Not an engineering admissibility test. SI units.
+model restore '03_lined'
+model thermal active off
+
+fish define s05_parameters
+    global s05_dp = 0.001e6
+    global s05_nsteps = 13
+    global s05_tol = 1.0e-7
+    global s05_maxcycles = 100000
+    global s05_fc = 19.1e6
+    global s05_ft = 1.71e6
+    global s05_fy = 400.0e6
+    global s05_mu = math.tan(30.0*math.pi/180.0)
+    global s05_zc = -110.0
+    ; Tensile yielding is recorded; it does not stop this exploratory branch.
+    global s05_pressure = 0.0
+    global s05_step = 0
+    global s05_last_ok = -1.0e6
+    global s05_status = 'BASELINE'
+end
+[s05_parameters]
+
+fish define s05_baseline
+    global s05_nrock = 0
+    global s05_ncon = 0
+    global s05_nelem = 0
+    global s05_nnode = 0
+    loop foreach local zz zone.list
+        if zone.isgroup(zz,'Rock') then
+            s05_nrock = s05_nrock + 1
+            zone.extra(zz,95) = math.and(zone.state(zz,false),15)
+            zone.extra(zz,96) = zone.prop(zz,'strain-shear-plastic')
+            zone.extra(zz,97) = zone.prop(zz,'strain-tension-plastic')
+        endif
+        if zone.isgroup(zz,'Concrete') then
+            if zone.model(zz) # 'null' then
+                s05_ncon = s05_ncon + 1
+            endif
+        endif
+    endloop
+    loop foreach local ee struct.list
+        s05_nelem = s05_nelem + 1
+    endloop
+    loop foreach local nn struct.node.list
+        s05_nnode = s05_nnode + 1
+    endloop
+    io.out(string.build('Stage06B: rock=%1 concrete=%2 elements=%3 nodes=%4',s05_nrock,s05_ncon,s05_nelem,s05_nnode))
+end
+[s05_baseline]
+; Switch only the concrete group; original model files remain unchanged.
+zone cmodel assign strain-softening range group 'Concrete'
+zone property density 2400 young 32.5e9 poisson 0.20 cohesion 5513695.0707609262 friction 30 dilation 0 tension 1.71e6 range group 'Concrete'
+
+
+fish define s05_measure
+    global s05_rz = zone.mech.ratio.avg
+    global s05_rs = struct.mech.ratio.avg
+    global s05_umin = 1.0e30
+    global s05_umax = -1.0e30
+    global s05_uavg = 0.0
+    global s05_ct = -1.0e30
+    global s05_ct_id = -1
+    global s05_ct_x = 0.0
+    global s05_ct_y = 0.0
+    global s05_ct_z = 0.0
+    global s05_cc = -1.0e30
+    global s05_rt = -1.0e30
+    global s05_rc = -1.0e30
+    global s05_rnow = 0
+    global s05_rever = 0
+    global s05_rnew = 0
+    global s05_ncontact = 0
+    global s05_nnow = 0
+    global s05_npast = 0
+    global s05_nno = 0
+    global s05_cmin = 1.0e30
+    global s05_cmax = 0.0
+    global s05_cavg = 0.0
+    global s05_tau = 0.0
+    global s05_slip = 0.0
+    global s05_eta = 0.0
+    global s05_open_shear = 0.0
+    loop foreach local nn struct.node.list
+        ; Use the reference coordinates to define the radial direction.
+        local pp = struct.node.pos.reference(nn)
+        local ux = struct.node.disp.global(nn,1)
+        local uz = struct.node.disp.global(nn,3)
+        local xx = pp->x
+        local dz = pp->z-s05_zc
+        local rr = math.sqrt(xx*xx+dz*dz)
+        if rr > 1.0e-12 then
+            local ur = (xx*ux+dz*uz)/rr
+            s05_umin = math.min(s05_umin,ur)
+            s05_umax = math.max(s05_umax,ur)
+            s05_uavg = s05_uavg+ur
+        endif
+    endloop
+    s05_uavg = s05_uavg/s05_nnode
+    loop foreach local zz zone.list
+        if zone.isgroup(zz,'Rock') then
+            s05_rt = math.max(s05_rt,zone.stress.max(zz))
+            s05_rc = math.max(s05_rc,-zone.stress.min(zz))
+            local st = math.and(zone.state(zz,false),15)
+            if math.and(st,3) # 0 then
+                s05_rnow = s05_rnow+1
+            endif
+            if st # 0 then
+                s05_rever = s05_rever+1
+                if zone.extra(zz,95) = 0 then
+                    s05_rnew = s05_rnew+1
+                endif
+            endif
+        endif
+        if zone.isgroup(zz,'Concrete') then
+            if zone.model(zz) # 'null' then
+                local s1c = zone.stress.max(zz)
+                if s1c > s05_ct then
+                    s05_ct = s1c
+                    s05_ct_id = zone.id(zz)
+                    local cp = zone.pos(zz)
+                    s05_ct_x = cp->x
+                    s05_ct_y = cp->y
+                    s05_ct_z = cp->z
+                endif
+                s05_cc = math.max(s05_cc,-zone.stress.min(zz))
+            endif
+        endif
+    endloop
+    ; Compression is negative in the signed normal stress output.
+    ; Counts and mean are element-node records (384*3), not unique nodes or area weights.
+    loop foreach local ee struct.list
+        loop local jj (1,3)
+            local pn = math.max(0.0,-struct.liner.normal.stress(ee,jj))
+            local ts = math.abs(struct.liner.shear.stress(ee,jj))
+            local sd = math.abs(struct.liner.shear.disp(ee,jj))
+            local ys = struct.liner.shear.state(ee,jj,1)
+            s05_cmin = math.min(s05_cmin,pn)
+            s05_cmax = math.max(s05_cmax,pn)
+            s05_cavg = s05_cavg+pn
+            s05_tau = math.max(s05_tau,ts)
+            s05_slip = math.max(s05_slip,sd)
+            if pn > 1.0 then
+                s05_ncontact = s05_ncontact+1
+                s05_eta = math.max(s05_eta,ts/(pn*s05_mu))
+            else
+                s05_open_shear = math.max(s05_open_shear,ts)
+            endif
+            if ys = 1 then
+                s05_nno = s05_nno+1
+            endif
+            if ys = 2 then
+                s05_nnow = s05_nnow+1
+            endif
+            if ys = 3 then
+                s05_npast = s05_npast+1
+            endif
+        endloop
+    endloop
+    s05_cavg = s05_cavg/(3*s05_nelem)
+end
+
+fish define s05_vm_measure
+    global s05_vm
+    global s05_invalid
+    ; Recovered stress at 3 nodes and centroid, for current depth factor.
+    loop foreach local ee struct.list
+        if struct.shell.stress.valid(ee) then
+            loop local jj (0,3)
+                local ss = struct.shell.stress.prin(ee,jj)
+                local a = ss->x-ss->y
+                local b = ss->y-ss->z
+                local c = ss->z-ss->x
+                local vv = math.sqrt(0.5*(a*a+b*b+c*c))
+                s05_vm = math.max(s05_vm,vv)
+            endloop
+        else
+            s05_invalid = s05_invalid+1
+        endif
+    endloop
+end
+
+fish define s05_recover
+    global s05_vm = 0.0
+    global s05_invalid = 0
+    command
+        structure liner recover surface (0,1,0)
+        structure liner recover resultants
+        structure liner recover stress depth-factor -1
+    endcommand
+    s05_vm_measure
+    command
+        structure liner recover stress depth-factor 1
+    endcommand
+    s05_vm_measure
+end
+
+fish define c06_measure
+    global c06_nt = 0
+    global c06_ns = 0
+    global c06_frac = 0.0
+    global c06_et = 0.0
+    global c06_es = 0.0
+    global c06_rt = 0.0
+    global c06_rs = 0.0
+    global c06_pos = 0
+    local tv = 0.0
+    local pv = 0.0
+    loop foreach local zz zone.list
+        if zone.isgroup(zz,'Concrete') then
+            local et = zone.prop(zz,'strain-tension-plastic')
+            local es = zone.prop(zz,'strain-shear-plastic')
+            local vv = zone.vol(zz)
+            tv = tv+vv
+            c06_et = math.max(c06_et,et)
+            c06_es = math.max(c06_es,es)
+            if et > 1.0e-10 then
+                c06_nt = c06_nt+1
+                pv = pv+vv
+            endif
+            if es > 1.0e-10 then
+                c06_ns = c06_ns+1
+            endif
+        endif
+        if zone.isgroup(zz,'Rock') then
+            c06_rt = math.max(c06_rt,zone.prop(zz,'strain-tension-plastic')-zone.extra(zz,97))
+            c06_rs = math.max(c06_rs,zone.prop(zz,'strain-shear-plastic')-zone.extra(zz,96))
+        endif
+    endloop
+    if tv > 0.0 then
+        c06_frac = pv/tv
+    endif
+    loop foreach local ee struct.list
+        loop local jj (1,3)
+            if struct.liner.normal.stress(ee,jj) > 1.0 then
+                c06_pos = c06_pos+1
+            endif
+        endloop
+    endloop
+end
+
+fish define c06_screen
+    s05_status = 'EQUILIBRATED_TRIAL'
+    if s05_rz > s05_tol then
+        s05_status = 'NOT_CONVERGED'
+    endif
+    if s05_rs > s05_tol then
+        s05_status = 'NOT_CONVERGED'
+    endif
+    if s05_status = 'EQUILIBRATED_TRIAL' then
+        if s05_invalid # 0 then
+            s05_status = 'INVALID_STEEL_STRESS'
+        endif
+    endif
+    if s05_status = 'EQUILIBRATED_TRIAL' then
+        if s05_vm >= s05_fy then
+            s05_status = 'STEEL_LIMIT'
+        endif
+        if s05_cc >= s05_fc then
+            s05_status = 'CONCRETE_COMPRESSION_SCREEN'
+        endif
+        if s05_rnew > 0 then
+            s05_status = 'ROCK_NEW_YIELD_SCREEN'
+        endif
+    endif
+end
+fish define s05_header
+    local ff = file.open('06B_G2_EP_pressure_summary.csv','write','text')
+    local ll = list
+    ll = list.append(ll,'step,pressure_diff_MPa,zone_ratio,struct_ratio,steel_ur_min_mm,steel_ur_max_mm,steel_ur_mean_mm,steel_vm_MPa,concrete_sigma_max_MPa,concrete_sigma_max_zone_id,concrete_sigma_max_x_m,concrete_sigma_max_y_m,concrete_sigma_max_z_m,concrete_compression_max_MPa,rock_sigma_max_MPa,rock_compression_max_MPa,rock_now_count,rock_ever_count,rock_new_vs_construction_count,contact_records_gt_1Pa,normal_min_MPa,normal_max_MPa,normal_record_mean_MPa,shear_max_MPa,shear_disp_max_mm,friction_util_max,near_zero_normal_shear_max_MPa,shear_no_records,shear_now_records,shear_past_records,invalid_stress_recoveries,status,concrete_tension_plastic_count,concrete_shear_plastic_count,concrete_tension_plastic_vol_frac,concrete_ep_t_max,concrete_ep_s_max,rock_delta_ep_t_max,rock_delta_ep_s_max,contact_tension_records')
+    file.write(ff,ll)
+    file.close(ff)
+end
+
+fish define s05_write
+    local line = string.build('%1,%2,%3,%4,%5,%6,%7',s05_step,s05_pressure/1.0e6,s05_rz,s05_rs,s05_umin*1000.0,s05_umax*1000.0,s05_uavg*1000.0)
+    line = line+','+string.build('%1,%2,%3,%4,%5,%6,%7,%8,%9',s05_vm/1.0e6,s05_ct/1.0e6,s05_ct_id,s05_ct_x,s05_ct_y,s05_ct_z,s05_cc/1.0e6,s05_rt/1.0e6,s05_rc/1.0e6)
+    line = line+','+string.build('%1,%2,%3,%4,%5,%6,%7',s05_rnow,s05_rever,s05_rnew,s05_ncontact,s05_cmin/1.0e6,s05_cmax/1.0e6,s05_cavg/1.0e6)
+    line = line+','+string.build('%1,%2,%3,%4,%5,%6,%7,%8,%9',s05_tau/1.0e6,s05_slip*1000.0,s05_eta,s05_open_shear/1.0e6,s05_nno,s05_nnow,s05_npast,s05_invalid,s05_status)
+    line = line+','+string.build('%1,%2,%3,%4,%5,%6,%7,%8',c06_nt,c06_ns,c06_frac,c06_et,c06_es,c06_rt,c06_rs,c06_pos)
+    local ff = file.open('06B_G2_EP_pressure_summary.csv','append','text')
+    local ll = list
+    ll = list.append(ll,line)
+    file.write(ff,ll)
+    file.close(ff)
+    io.out(string.build('Stage06B: step=%1 p=%2 MPa steel_VM=%3 MPa concrete_max=%4 MPa max_zone=%5 status=%6',s05_step,s05_pressure/1.0e6,s05_vm/1.0e6,s05_ct/1.0e6,s05_ct_id,s05_status))
+end
+
+fish define c06_run
+    if s05_nrock # 5760 then
+        io.out('STOP: unexpected rock count')
+        exit
+    endif
+    if s05_ncon # 768 then
+        io.out('STOP: unexpected concrete count')
+        exit
+    endif
+    if s05_nelem # 384 then
+        io.out('STOP: unexpected element count')
+        exit
+    endif
+    if s05_nnode # 288 then
+        io.out('STOP: unexpected node count')
+        exit
+    endif
+    s05_header
+    ; Explicit monotone trial path, with close spacing near elastic screening.
+    local pp = list
+    pp = list.append(pp,0.0)
+    pp = list.append(pp,250000.0)
+    pp = list.append(pp,500000.0)
+    pp = list.append(pp,750000.0)
+    pp = list.append(pp,800000.0)
+    pp = list.append(pp,850000.0)
+    pp = list.append(pp,900000.0)
+    pp = list.append(pp,1000000.0)
+    pp = list.append(pp,1250000.0)
+    pp = list.append(pp,1500000.0)
+    pp = list.append(pp,2000000.0)
+    pp = list.append(pp,2500000.0)
+    pp = list.append(pp,3000000.0)
+    loop local ii (1,13)
+        s05_step = ii-1
+        s05_pressure = pp(ii)
+        command
+            structure liner apply [-s05_pressure] range group 'Steel'
+            model solve ratio-average [s05_tol] cycles [s05_maxcycles]
+        endcommand
+        s05_measure
+        s05_recover
+        c06_measure
+        c06_screen
+        s05_write
+        io.out(string.build('Concrete tension plastic count=%1 shear count=%2 max tensile plastic strain=%3; rock dEpT=%4 dEpS=%5',c06_nt,c06_ns,c06_et,c06_rt,c06_rs))
+        if s05_status # 'EQUILIBRATED_TRIAL' then
+            command
+                model save '06B_G2_EP_stop'
+            endcommand
+            exit loop
+        endif
+        s05_last_ok = s05_pressure
+        command
+            model save '06B_G2_EP_last_equilibrium'
+        endcommand
+        if ii = 1 then
+            command
+                model save '06B_G2_EP_baseline'
+            endcommand
+        endif
+        if ii = 8 then
+            command
+                model save '06B_G2_EP_1MPa'
+            endcommand
+        endif
+    endloop
+    io.out(string.build('Stage06B ended: last equilibrated trial=%1 MPa; last evaluated=%2 MPa; status=%3',s05_last_ok/1.0e6,s05_pressure/1.0e6,s05_status))
+end
+[c06_run]

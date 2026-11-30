@@ -1,0 +1,56 @@
+
+; =====================================================
+; CAES G2 - Stage 04: Pressure loading verification
+; FLAC3D 7.0
+; Starting state: 03_lined.sav
+; Test pressure: 0.25 MPa
+; =====================================================
+
+model restore '03_lined'
+
+; Reset displacement reference for incremental response
+zone gridpoint initialize displacement (0,0,0)
+structure node initialize displacement (0,0,0)
+
+; Numerical control
+fish define pressure_test_parameters
+    global eqtol = 1.0e-5
+    global maxcycles = 100000
+end
+[pressure_test_parameters]
+
+; Apply 0.25 MPa internal pressure
+structure liner apply -100000 range group 'Steel'
+
+; Mechanical equilibrium
+model solve ratio-average [eqtol] cycles [maxcycles]
+
+; Check applied pressure
+structure liner list apply
+
+; Check interface response
+structure liner list coupling-normal
+structure liner list coupling-shear
+
+; Recover liner stress
+structure liner recover surface (0,1,0)
+structure liner recover resultants
+structure liner recover stress depth-factor 0
+
+structure liner list stress
+structure liner list stress-principal
+
+; Check right-wall displacement
+fish define pressure_check
+    local g = gp.near(vector(wall_radius,slice_length/2,-depth))
+    io.out('======================================')
+    io.out('Pressure test: 0.10 MPa')
+    io.out('Right wall incremental displacement x (m): '+string(gp.disp(g)->x))
+    io.out('Zone average ratio: '+string(zone.mech.ratio.avg))
+    io.out('Structure average ratio: '+string(struct.mech.ratio.avg))
+    io.out('======================================')
+end
+[pressure_check]
+
+; Save test result
+model save '04_pressure_010MPa'

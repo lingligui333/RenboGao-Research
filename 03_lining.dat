@@ -1,0 +1,33 @@
+model restore '02_excavated'
+; Keep excavated rock stress and plastic history. Delete core only.
+zone delete range group 'Core'
+zone cmodel assign elastic range group 'Concrete'
+zone property density [rho_c] young [ec] poisson [nuc] range group 'Concrete'
+zone initialize stress xx 0 yy 0 zz 0 xy 0 xz 0 yz 0 range group 'Concrete'
+model solve ratio-average [eqtol] cycles [maxcycles]
+model save '03_concrete'
+program call 'mesh_tags.fis'
+structure liner create by-zone-face id 1 group 'Steel' element-type dkt-cst range group 'InnerWall' slot 'WallSlot'
+structure liner property isotropic ([es],[nus]) thickness [ds] density [rho_s] thermal-expansion [ast] range group 'Steel'
+structure liner property coupling-stiffness-normal [kn] coupling-stiffness-shear [kt] coupling-yield-normal 0 coupling-cohesion-shear 0 coupling-cohesion-shear-residual 0 coupling-friction-shear [ifric] range group 'Steel'
+program call 'liner_axes.dat'
+model solve ratio-average [eqtol] cycles [maxcycles]
+model save '03_lined'
+; Independent small-pressure smoke test: outward displacement and compressive contact.
+zone gridpoint initialize displacement (0,0,0)
+structure node initialize displacement (0,0,0)
+structure liner apply -100000 range group 'Steel'
+model solve ratio-average [eqtol] cycles [maxcycles]
+structure liner list coupling-normal
+structure liner recover surface (0,1,0)
+structure liner recover resultants
+structure liner recover stress depth-factor 0
+structure liner list stress
+fish define pressure_check
+    local g = gp.near(vector(wall_radius,slice_length/2,-depth))
+    io.out('Right wall incremental displacement x (m): '+string(gp.disp(g)->x))
+    io.out('Zone average ratio: '+string(zone.mech.ratio.avg))
+    io.out('Structure average ratio: '+string(struct.mech.ratio.avg))
+end
+[pressure_check]
+model save '03_pressure_check'

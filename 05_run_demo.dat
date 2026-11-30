@@ -1,0 +1,9 @@
+model restore '05_thermal_ready'
+zone face apply flux 1.0 fish-local wall_flux range group 'InnerWall' slot 'WallSlot'
+fish history name 't_s' t_run
+fish history name 'Ts_K' ts_mean
+fish history name 'Qa_W_slice' qa_slice
+fish history name 'Qc_W_slice' qc_slice
+fish history name 'energy_residual_J' energy_residual
+[run_demo]
+model save '05_demo_result'

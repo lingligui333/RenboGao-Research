@@ -1,0 +1,5 @@
+case,pressure_diff_MPa,zone_ratio,struct_ratio,steel_vm_MPa,concrete_max_MPa,steel_ur_min_mm,steel_ur_max_mm,steel_ur_mean_mm,rock_now,rock_ever,rock_new_construction,rock_new_operation,rock_op_dEpS,rock_op_dEpT,normal_mean_MPa,shear_max_MPa,shear_disp_max_mm,friction_util_max,concrete_tension_plastic,concrete_shear_plastic,invalid_recovery,status
+EP_zero,0,9.99905e-08,9.99905e-08,0.92868,0.00942726,-0.384422,0.0527198,-0.0300919,1,448,4,0,0,0,0.00184877,0.00185741,0.0481754,1.00693,0,0,0,EQUILIBRATED_TRIAL
+EP_025,0.25,9.98462e-08,9.98462e-08,8.94032,0.575605,0.0743771,0.170495,0.124949,0,451,7,3,2.42443e-06,0,0.239153,0.0818062,0.047319,0.611789,0,0,0,ROCK_NEW_VS_OPERATION_SCREEN
+EL_zero,0,9.99235e-08,9.99235e-08,0.928681,0.00942719,-0.384421,0.0527198,-0.0300919,1,448,4,0,0,0,0.00184995,0.00184773,0.0481754,1.0022,0,0,0,EQUILIBRATED_TRIAL
+EL_025,0.25,9.99687e-08,9.99687e-08,8.87911,0.577171,0.0744484,0.170501,0.124954,0,451,7,3,2.63121e-06,0,0.239156,0.110228,0.0476043,0.83512,0,0,0,ROCK_NEW_VS_OPERATION_SCREEN

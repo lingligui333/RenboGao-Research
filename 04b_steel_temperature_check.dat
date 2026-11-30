@@ -1,0 +1,29 @@
+; Independent free-standing plate, fully constrained in-plane.
+; Biaxial thermal stress reference = -E*alpha*dT/(1-nu) = -72 MPa.
+model new
+model large-strain off
+model configure thermal
+model thermal active off
+structure liner create by-quadrilateral (0,0,0) (1,0,0) (1,1,0) (0,1,0) id 1
+structure liner property isotropic (210e9,0.30) thickness 0.02 density 7850 thermal-expansion 1.2e-5
+structure node fix velocity rotation
+fish define increment_test
+    loop foreach local n struct.node.list
+        struct.node.temp.increment(n) = 20.0
+    end_loop
+end
+[increment_test]
+model cycle 1
+structure liner recover surface (1,0,0)
+structure liner recover resultants
+structure liner recover stress depth-factor 0
+structure liner list resultant
+structure liner list stress
+model cycle 10
+structure liner recover surface (1,0,0)
+structure liner recover resultants
+structure liner recover stress depth-factor 0
+structure liner list resultant
+structure liner list stress
+model save '04b_steel_temperature_check'
+; Check Nxx=Nyy=-1.44e6 N/m and unchanged after 10 additional cycles.

@@ -1,0 +1,11 @@
+model restore '01_mesh'
+model gravity (0,0,-9.81)
+zone initialize-stresses ratio [k0] [ka] direction-x (1,0,0)
+model solve ratio-average [eqtol] cycles [maxcycles]
+model save '02_insitu'
+; Check ratio and initial yield before proceeding.
+zone gridpoint initialize displacement (0,0,0)
+zone cmodel assign null range group 'Core'
+zone cmodel assign null range group 'Concrete'
+model solve ratio-average [eqtol] cycles [maxcycles]
+model save '02_excavated'

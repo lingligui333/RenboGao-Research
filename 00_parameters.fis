@@ -1,0 +1,51 @@
+; SI: m, Pa, kg, s, K. G2 baseline; uncomment/edit for G1/G3.
+fish define parameters
+    global rho_r = 2600.0
+    global er = 15.0e9
+    global nur = 0.25
+    global cr = 1.1e6
+    global phir = 40.0
+    global tr = 0.5e6
+    global psir = 5.0
+    global k0 = 1.0
+    global ka = 1.0
+    global ec = 32.5e9
+    global nuc = 0.20
+    global rho_c = 2400.0
+    global es = 210.0e9
+    global nus = 0.30
+    global rho_s = 7850.0
+    global ds = 0.020
+    global fc = 19.1e6
+    global ft = 1.71e6
+    global fy = 400.0e6
+    global kr = 3.0
+    global kc = 1.8
+    global ks = 45.0
+    global cpr = 850.0
+    global cpc = 900.0
+    global cps = 470.0
+    global ar = 8.0e-6
+    global ac = 1.0e-5
+    global ast = 1.2e-5
+    global tinf = 288.15
+    global hc = 30.0
+    global rsc = 0.0
+    global pext = 101325.0
+    global pinit = 12.0e6
+    global kn = 3.6e12
+    global kt = 3.6e12
+    global ifric = 30.0
+    global eqtol = 1.0e-5
+    global maxcycles = 100000
+    global rampstep = 0.25e6
+    global dtphys = 10.0
+    global thermal_steps = 12
+    global demo_ta = 303.15
+    global demo_p = 12.1e6
+    global steel_thermal = 1
+    global cap_s = rho_s*cps*ds
+    global has = 1.0/(1.0/hc+ds/(2.0*ks))
+    global hsc = 1.0/(ds/(2.0*ks)+rsc)
+end
+[parameters]

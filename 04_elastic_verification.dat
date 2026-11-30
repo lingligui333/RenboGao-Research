@@ -1,0 +1,21 @@
+; Independent homogeneous elastic benchmark; no liner, no gravity.
+model restore '01_mesh'
+zone cmodel assign elastic
+zone property density [rho_r] young [er] poisson [nur]
+zone delete range group 'Core'
+zone delete range group 'Concrete'
+program call 'rock_wall_tags.fis'
+zone face apply stress-normal -1.0e6 range group 'RockWall' slot 'WallSlot'
+model solve ratio-average [eqtol] cycles [maxcycles]
+fish define benchmark
+    local g = gp.near(vector(exc_radius,slice_length/2,-depth))
+    global u_num = gp.disp(g)->x
+    global shear_mod = er/(2.0*(1.0+nur))
+    global u_ref = 1.0e6*exc_radius/(2.0*shear_mod)
+    global err_u = 100.0*math.abs(u_num-u_ref)/u_ref
+    io.out('Infinite-medium reference radial displacement (m): '+string(u_ref))
+    io.out('FLAC radial displacement (m): '+string(u_num))
+    io.out('Relative difference (%): '+string(err_u))
+end
+[benchmark]
+model save '04_elastic_check'

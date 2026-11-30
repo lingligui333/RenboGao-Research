@@ -1,0 +1,319 @@
+; FLAC3D 7.0 - CAES G2 Stage 05: G2 fine pressure ramp (v1.5, 0.025 MPa increments)
+; Run in the same directory as 03_lined.sav. SI units.
+; Only Steel liner elements and their nodes are present in this baseline.
+; Output stresses in MPa, displacements in mm, pressure differential in MPa.
+; Existing construction stress and yield history are retained.
+; v1.5: retain FLAC3D 7.00.126-compatible API calls from v1.4;
+; refine pressure increments to 0.025 MPa for first tensile-screening crossing.
+model restore '03_lined'
+model thermal active off
+zone gridpoint initialize displacement (0,0,0)
+structure node initialize displacement (0,0,0)
+
+fish define s05_parameters
+    global s05_dp = 0.025e6
+    global s05_nsteps = 40
+    global s05_tol = 1.0e-5
+    global s05_maxcycles = 100000
+    global s05_fc = 19.1e6
+    global s05_ft = 1.71e6
+    global s05_fy = 400.0e6
+    global s05_mu = math.tan(30.0*math.pi/180.0)
+    global s05_zc = -110.0
+    ; Stop at the first material screening limit (elastic lining model).
+    global s05_pressure = 0.0
+    global s05_step = 0
+    global s05_last_ok = 0.0
+    global s05_status = 'BASELINE'
+end
+[s05_parameters]
+
+fish define s05_baseline
+    global s05_nrock = 0
+    global s05_ncon = 0
+    global s05_nelem = 0
+    global s05_nnode = 0
+    loop foreach local zz zone.list
+        if zone.model(zz) = 'strain-softening' then
+            s05_nrock = s05_nrock + 1
+            ; Extra slot 95 reserved in Stage 05 copy for initial yield bits.
+            zone.extra(zz,95) = math.and(zone.state(zz,false),15)
+        endif
+        if zone.isgroup(zz,'Concrete') then
+            if zone.model(zz) # 'null' then
+                s05_ncon = s05_ncon + 1
+            endif
+        endif
+    endloop
+    loop foreach local ee struct.list
+        s05_nelem = s05_nelem + 1
+    endloop
+    loop foreach local nn struct.node.list
+        s05_nnode = s05_nnode + 1
+    endloop
+    io.out(string.build('Stage05: rock=%1 concrete=%2 elements=%3 nodes=%4',s05_nrock,s05_ncon,s05_nelem,s05_nnode))
+end
+[s05_baseline]
+
+fish define s05_measure
+    global s05_rz = zone.mech.ratio.avg
+    global s05_rs = struct.mech.ratio.avg
+    global s05_umin = 1.0e30
+    global s05_umax = -1.0e30
+    global s05_uavg = 0.0
+    global s05_ct = -1.0e30
+    global s05_cc = -1.0e30
+    global s05_rt = -1.0e30
+    global s05_rc = -1.0e30
+    global s05_rnow = 0
+    global s05_rever = 0
+    global s05_rnew = 0
+    global s05_ncontact = 0
+    global s05_nnow = 0
+    global s05_npast = 0
+    global s05_nno = 0
+    global s05_cmin = 1.0e30
+    global s05_cmax = 0.0
+    global s05_cavg = 0.0
+    global s05_tau = 0.0
+    global s05_slip = 0.0
+    global s05_eta = 0.0
+    global s05_open_shear = 0.0
+    loop foreach local nn struct.node.list
+        ; Use the reference coordinates to define the radial direction.
+        local pp = struct.node.pos.reference(nn)
+        local ux = struct.node.disp.global(nn,1)
+        local uz = struct.node.disp.global(nn,3)
+        local xx = pp->x
+        local dz = pp->z-s05_zc
+        local rr = math.sqrt(xx*xx+dz*dz)
+        if rr > 1.0e-12 then
+            local ur = (xx*ux+dz*uz)/rr
+            s05_umin = math.min(s05_umin,ur)
+            s05_umax = math.max(s05_umax,ur)
+            s05_uavg = s05_uavg+ur
+        endif
+    endloop
+    s05_uavg = s05_uavg/s05_nnode
+    loop foreach local zz zone.list
+        if zone.model(zz) = 'strain-softening' then
+            s05_rt = math.max(s05_rt,zone.stress.max(zz))
+            s05_rc = math.max(s05_rc,-zone.stress.min(zz))
+            local st = math.and(zone.state(zz,false),15)
+            if math.and(st,3) # 0 then
+                s05_rnow = s05_rnow+1
+            endif
+            if st # 0 then
+                s05_rever = s05_rever+1
+                if zone.extra(zz,95) = 0 then
+                    s05_rnew = s05_rnew+1
+                endif
+            endif
+        endif
+        if zone.isgroup(zz,'Concrete') then
+            if zone.model(zz) # 'null' then
+                s05_ct = math.max(s05_ct,zone.stress.max(zz))
+                s05_cc = math.max(s05_cc,-zone.stress.min(zz))
+            endif
+        endif
+    endloop
+    ; Zero tensile strength: nonzero normal stress magnitude is compression.
+    ; Counts and mean are element-node records (384*3), not unique nodes or area weights.
+    loop foreach local ee struct.list
+        loop local jj (1,3)
+            local pn = math.abs(struct.liner.normal.stress(ee,jj))
+            local ts = math.abs(struct.liner.shear.stress(ee,jj))
+            local sd = math.abs(struct.liner.shear.disp(ee,jj))
+            local ys = struct.liner.shear.state(ee,jj,1)
+            s05_cmin = math.min(s05_cmin,pn)
+            s05_cmax = math.max(s05_cmax,pn)
+            s05_cavg = s05_cavg+pn
+            s05_tau = math.max(s05_tau,ts)
+            s05_slip = math.max(s05_slip,sd)
+            if pn > 1.0 then
+                s05_ncontact = s05_ncontact+1
+                s05_eta = math.max(s05_eta,ts/(pn*s05_mu))
+            else
+                s05_open_shear = math.max(s05_open_shear,ts)
+            endif
+            if ys = 1 then
+                s05_nno = s05_nno+1
+            endif
+            if ys = 2 then
+                s05_nnow = s05_nnow+1
+            endif
+            if ys = 3 then
+                s05_npast = s05_npast+1
+            endif
+        endloop
+    endloop
+    s05_cavg = s05_cavg/(3*s05_nelem)
+end
+
+fish define s05_vm_measure
+    global s05_vm
+    global s05_invalid
+    ; Recovered stress at 3 nodes and centroid, for current depth factor.
+    loop foreach local ee struct.list
+        if struct.shell.stress.valid(ee) then
+            loop local jj (0,3)
+                local ss = struct.shell.stress.prin(ee,jj)
+                local a = ss->x-ss->y
+                local b = ss->y-ss->z
+                local c = ss->z-ss->x
+                local vv = math.sqrt(0.5*(a*a+b*b+c*c))
+                s05_vm = math.max(s05_vm,vv)
+            endloop
+        else
+            s05_invalid = s05_invalid+1
+        endif
+    endloop
+end
+
+fish define s05_recover
+    global s05_vm = 0.0
+    global s05_invalid = 0
+    command
+        structure liner recover surface (0,1,0)
+        structure liner recover resultants
+        structure liner recover stress depth-factor -1
+    endcommand
+    s05_vm_measure
+    command
+        structure liner recover stress depth-factor 1
+    endcommand
+    s05_vm_measure
+end
+
+fish define s05_screen
+    if s05_rz > s05_tol then
+        s05_status = 'NOT_CONVERGED'
+    endif
+    if s05_rs > s05_tol then
+        s05_status = 'NOT_CONVERGED'
+    endif
+    if s05_status = 'OK' then
+        if s05_invalid # 0 then
+            s05_status = 'INVALID_STEEL_STRESS'
+        endif
+    endif
+    if s05_status = 'OK' then
+        if s05_vm >= s05_fy then
+            s05_status = 'STEEL_LIMIT'
+        endif
+        if s05_cc >= s05_fc then
+            s05_status = 'CONCRETE_COMPRESSION_LIMIT'
+        endif
+        if s05_ct >= s05_ft then
+            s05_status = 'CONCRETE_TENSION_LIMIT'
+        endif
+    endif
+end
+
+fish define s05_header
+    local ff = file.open('05_G2_pressure_summary_fine.csv','write','text')
+    local ll = list
+    ll = list.append(ll,'step,pressure_diff_MPa,zone_ratio,struct_ratio,steel_ur_min_mm,steel_ur_max_mm,steel_ur_mean_mm,steel_vm_MPa,concrete_sigma_max_MPa,concrete_compression_max_MPa,rock_sigma_max_MPa,rock_compression_max_MPa,rock_now_count,rock_ever_count,rock_new_vs_construction_count,contact_records_gt_1Pa,normal_min_MPa,normal_max_MPa,normal_record_mean_MPa,shear_max_MPa,shear_disp_max_mm,friction_util_max,near_zero_normal_shear_max_MPa,shear_no_records,shear_now_records,shear_past_records,invalid_stress_recoveries,status')
+    file.write(ff,ll)
+    file.close(ff)
+end
+
+fish define s05_write
+    local line = string.build('%1,%2,%3,%4,%5,%6,%7',s05_step,s05_pressure/1.0e6,s05_rz,s05_rs,s05_umin*1000.0,s05_umax*1000.0,s05_uavg*1000.0)
+    line = line+','+string.build('%1,%2,%3,%4,%5',s05_vm/1.0e6,s05_ct/1.0e6,s05_cc/1.0e6,s05_rt/1.0e6,s05_rc/1.0e6)
+    line = line+','+string.build('%1,%2,%3,%4,%5,%6,%7',s05_rnow,s05_rever,s05_rnew,s05_ncontact,s05_cmin/1.0e6,s05_cmax/1.0e6,s05_cavg/1.0e6)
+    line = line+','+string.build('%1,%2,%3,%4,%5,%6,%7,%8,%9',s05_tau/1.0e6,s05_slip*1000.0,s05_eta,s05_open_shear/1.0e6,s05_nno,s05_nnow,s05_npast,s05_invalid,s05_status)
+    local ff = file.open('05_G2_pressure_summary_fine.csv','append','text')
+    local ll = list
+    ll = list.append(ll,line)
+    file.write(ff,ll)
+    file.close(ff)
+    io.out(string.build('Stage05: step=%1 p=%2 MPa steel_VM=%3 MPa concrete_max=%4 MPa status=%5',s05_step,s05_pressure/1.0e6,s05_vm/1.0e6,s05_ct/1.0e6,s05_status))
+end
+
+fish define s05_run
+    ; This script deliberately checks the known Stage 03 baseline before using
+    ; all structural elements/nodes as steel. No material properties changed.
+    if s05_nelem # 384 then
+        io.out('STOP: expected 384 steel elements in 03_lined')
+        exit
+    endif
+    if s05_nnode # 288 then
+        io.out('STOP: expected 288 steel nodes in 03_lined')
+        exit
+    endif
+    if s05_ncon = 0 then
+        io.out('STOP: no live Concrete zones')
+        exit
+    endif
+    if s05_nrock = 0 then
+        io.out('STOP: no strain-softening rock zones')
+        exit
+    endif
+    s05_header
+    s05_measure
+    s05_recover
+    s05_status = 'OK'
+    s05_screen
+    s05_write
+    if s05_status # 'OK' then
+        io.out('STOP: initial state did not pass screening. Inspect step 0.')
+        command
+            model save '05_G2_fine_baseline_stop'
+        endcommand
+        exit
+    endif
+    local save_counter = 0
+    loop local ii (1,s05_nsteps)
+        save_counter = save_counter+1
+        s05_step = ii
+        s05_pressure = ii*s05_dp
+        s05_status = 'OK'
+        command
+            structure liner apply [-s05_pressure] range group 'Steel'
+            model solve ratio-average [s05_tol] cycles [s05_maxcycles]
+        endcommand
+        s05_measure
+        s05_recover
+        s05_screen
+        s05_write
+        if s05_status = 'NOT_CONVERGED' then
+            command
+                model save '05_G2_fine_stop_nonconverged'
+            endcommand
+            exit loop
+        endif
+        if s05_invalid # 0 then
+            command
+                model save '05_G2_fine_stop_invalid_stress'
+            endcommand
+            exit loop
+        endif
+        if s05_status # 'OK' then
+            command
+                model save '05_G2_fine_stop_strength'
+            endcommand
+            exit loop
+        endif
+        s05_last_ok = s05_pressure
+        ; Save every accepted step to a rolling checkpoint (does not overwrite Stage 03).
+        command
+            model save '05_G2_fine_last_equilibrium'
+        endcommand
+        ; Save the first accepted step and then every four fine increments (0.10 MPa).
+        if ii = 1 then
+            command
+                model save '05_G2_fine_step_1'
+            endcommand
+        endif
+        if save_counter = 4 then
+            save_counter = 0
+            local sn = '05_G2_fine_step_'+string(ii)
+            command
+                model save [sn]
+            endcommand
+        endif
+    endloop
+    io.out(string.build('Stage05 ended: last OK pressure = %1 MPa; last status = %2',s05_last_ok/1.0e6,s05_status))
+end
+[s05_run]

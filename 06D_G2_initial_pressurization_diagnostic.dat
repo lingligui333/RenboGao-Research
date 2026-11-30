@@ -1,0 +1,249 @@
+; Stage 06D: matched initial-pressurization diagnostics, NOT operating safety evaluation.
+; Keep construction and zero-pressure reference extras 95-100 unchanged.
+; Continue from existing converged 0.25 MPa states. No constitutive changes.
+; EL branch stops at tensile screen; EP branch records tensile yielding and continues.
+
+model restore '06C_G2_elastic_025_audit'
+model thermal active off
+fish define s05_header
+    local ff = file.open('06D_G2_EL_initial_summary.csv','write','text')
+    local ll = list
+    ll = list.append(ll,'step,pressure_diff_MPa,zone_ratio,struct_ratio,steel_ur_min_mm,steel_ur_max_mm,steel_ur_mean_mm,steel_vm_MPa,concrete_sigma_max_MPa,concrete_sigma_max_zone_id,concrete_sigma_max_x_m,concrete_sigma_max_y_m,concrete_sigma_max_z_m,concrete_compression_max_MPa,rock_sigma_max_MPa,rock_compression_max_MPa,rock_now_count,rock_ever_count,rock_new_vs_construction_count,contact_records_gt_1Pa,normal_min_MPa,normal_max_MPa,normal_record_mean_MPa,shear_max_MPa,shear_disp_max_mm,friction_util_max,near_zero_normal_shear_max_MPa,shear_no_records,shear_now_records,shear_past_records,invalid_stress_recoveries,status,concrete_tension_plastic_count,concrete_shear_plastic_count,concrete_tension_plastic_vol_frac,concrete_ep_t_max,concrete_ep_s_max,rock_delta_ep_t_max,rock_delta_ep_s_max,contact_tension_records,phase,operation_ref_valid,rock_new_vs_operation_count,rock_op_delta_ep_t_max,rock_op_delta_ep_s_max')
+    file.write(ff,ll)
+    file.close(ff)
+end
+
+fish define s05_write
+    local line = string.build('%1,%2,%3,%4,%5,%6,%7',s05_step,s05_pressure/1.0e6,s05_rz,s05_rs,s05_umin*1000.0,s05_umax*1000.0,s05_uavg*1000.0)
+    line = line+','+string.build('%1,%2,%3,%4,%5,%6,%7,%8,%9',s05_vm/1.0e6,s05_ct/1.0e6,s05_ct_id,s05_ct_x,s05_ct_y,s05_ct_z,s05_cc/1.0e6,s05_rt/1.0e6,s05_rc/1.0e6)
+    line = line+','+string.build('%1,%2,%3,%4,%5,%6,%7',s05_rnow,s05_rever,s05_rnew,s05_ncontact,s05_cmin/1.0e6,s05_cmax/1.0e6,s05_cavg/1.0e6)
+    line = line+','+string.build('%1,%2,%3,%4,%5,%6,%7,%8,%9',s05_tau/1.0e6,s05_slip*1000.0,s05_eta,s05_open_shear/1.0e6,s05_nno,s05_nnow,s05_npast,s05_invalid,s05_status)
+    line = line+','+string.build('%1,%2,%3,%4,%5,%6,%7,%8',c06_nt,c06_ns,c06_frac,c06_et,c06_es,c06_rt,c06_rs,c06_pos)
+    line = line+','+string.build('%1,%2,%3,%4,%5',c06_phase,c06_ref_valid,c06_op_new,c06_op_rt,c06_op_rs)
+    local ff = file.open('06D_G2_EL_initial_summary.csv','append','text')
+    local ll = list
+    ll = list.append(ll,line)
+    file.write(ff,ll)
+    file.close(ff)
+    io.out(string.build('Stage06D EL: step=%1 p=%2 MPa steel_VM=%3 MPa concrete_max=%4 MPa max_zone=%5 status=%6',s05_step,s05_pressure/1.0e6,s05_vm/1.0e6,s05_ct/1.0e6,s05_ct_id,s05_status))
+end
+
+fish define d06_screen
+    s05_status = 'INITIAL_PATH_DIAGNOSTIC_ONLY'
+    if s05_rz > 1.0e-7 then
+        s05_status = 'NOT_CONVERGED'
+        exit
+    endif
+    if s05_rs > 1.0e-7 then
+        s05_status = 'NOT_CONVERGED'
+        exit
+    endif
+    if s05_invalid # 0 then
+        s05_status = 'INVALID_STEEL_STRESS'
+        exit
+    endif
+    if s05_vm >= s05_fy then
+        s05_status = 'STEEL_LIMIT'
+        exit
+    endif
+    if s05_cc >= s05_fc then
+        s05_status = 'CONCRETE_COMPRESSION_SCREEN'
+        exit
+    endif
+    if c06_pos > 0 then
+        s05_status = 'CONTACT_TENSION_REVIEW'
+        exit
+    endif
+    if s05_ct >= s05_ft then
+        s05_status = 'ELASTIC_TENSION_SCREEN'
+        exit
+    endif
+end
+
+fish define d06_run
+    if c06_ref_valid # 1 then
+        io.out('STOP: reference missing; do not reset reference')
+        exit
+    endif
+    if s05_nrock # 5760 then
+        io.out('STOP: unexpected rock count')
+        exit
+    endif
+    if s05_ncon # 768 then
+        io.out('STOP: unexpected concrete count')
+        exit
+    endif
+    c06_phase = 'initial_pressurization_EL'
+    s05_pressure = 250000.0
+    s05_step = 1
+    s05_header
+    s05_measure
+    s05_recover
+    c06_measure
+    d06_screen
+    s05_write
+    if s05_status # 'INITIAL_PATH_DIAGNOSTIC_ONLY' then
+        io.out('STOP: starting checkpoint requires review')
+        exit
+    endif
+    local pp = list
+    pp = list.append(pp,500000.0)
+    pp = list.append(pp,750000.0)
+    pp = list.append(pp,800000.0)
+    pp = list.append(pp,850000.0)
+    pp = list.append(pp,900000.0)
+    pp = list.append(pp,1000000.0)
+    loop local ii (1,6)
+        s05_step = ii+1
+        s05_pressure = pp(ii)
+        command
+            structure liner apply [-s05_pressure] range group 'Steel'
+            model solve ratio-average 1.0e-7 cycles 100000
+        endcommand
+        s05_measure
+        s05_recover
+        c06_measure
+        d06_screen
+        s05_write
+        io.out(string.build('Zero-pressure reference: new rock=%1; dEpS=%2; dEpT=%3; concrete tensile plastic zones=%4; tensile plastic strain=%5',c06_op_new,c06_op_rs,c06_op_rt,c06_nt,c06_et))
+        if s05_status # 'INITIAL_PATH_DIAGNOSTIC_ONLY' then
+            command
+                model save '06D_G2_EL_initial_stop'
+            endcommand
+            exit loop
+        endif
+        command
+            model save '06D_G2_EL_initial_last_diagnostic'
+        endcommand
+        if s05_pressure = 1000000.0 then
+            command
+                model save '06D_G2_EL_initial_1MPa'
+            endcommand
+        endif
+    endloop
+    io.out(string.build('Stage06D EL: last evaluated=%1 MPa; status=%2; NOT an operational admissibility result',s05_pressure/1.0e6,s05_status))
+end
+[d06_run]
+
+model restore '06B_G2_EP_v2_stop'
+model thermal active off
+fish define s05_header
+    local ff = file.open('06D_G2_EP_initial_summary.csv','write','text')
+    local ll = list
+    ll = list.append(ll,'step,pressure_diff_MPa,zone_ratio,struct_ratio,steel_ur_min_mm,steel_ur_max_mm,steel_ur_mean_mm,steel_vm_MPa,concrete_sigma_max_MPa,concrete_sigma_max_zone_id,concrete_sigma_max_x_m,concrete_sigma_max_y_m,concrete_sigma_max_z_m,concrete_compression_max_MPa,rock_sigma_max_MPa,rock_compression_max_MPa,rock_now_count,rock_ever_count,rock_new_vs_construction_count,contact_records_gt_1Pa,normal_min_MPa,normal_max_MPa,normal_record_mean_MPa,shear_max_MPa,shear_disp_max_mm,friction_util_max,near_zero_normal_shear_max_MPa,shear_no_records,shear_now_records,shear_past_records,invalid_stress_recoveries,status,concrete_tension_plastic_count,concrete_shear_plastic_count,concrete_tension_plastic_vol_frac,concrete_ep_t_max,concrete_ep_s_max,rock_delta_ep_t_max,rock_delta_ep_s_max,contact_tension_records,phase,operation_ref_valid,rock_new_vs_operation_count,rock_op_delta_ep_t_max,rock_op_delta_ep_s_max')
+    file.write(ff,ll)
+    file.close(ff)
+end
+
+fish define s05_write
+    local line = string.build('%1,%2,%3,%4,%5,%6,%7',s05_step,s05_pressure/1.0e6,s05_rz,s05_rs,s05_umin*1000.0,s05_umax*1000.0,s05_uavg*1000.0)
+    line = line+','+string.build('%1,%2,%3,%4,%5,%6,%7,%8,%9',s05_vm/1.0e6,s05_ct/1.0e6,s05_ct_id,s05_ct_x,s05_ct_y,s05_ct_z,s05_cc/1.0e6,s05_rt/1.0e6,s05_rc/1.0e6)
+    line = line+','+string.build('%1,%2,%3,%4,%5,%6,%7',s05_rnow,s05_rever,s05_rnew,s05_ncontact,s05_cmin/1.0e6,s05_cmax/1.0e6,s05_cavg/1.0e6)
+    line = line+','+string.build('%1,%2,%3,%4,%5,%6,%7,%8,%9',s05_tau/1.0e6,s05_slip*1000.0,s05_eta,s05_open_shear/1.0e6,s05_nno,s05_nnow,s05_npast,s05_invalid,s05_status)
+    line = line+','+string.build('%1,%2,%3,%4,%5,%6,%7,%8',c06_nt,c06_ns,c06_frac,c06_et,c06_es,c06_rt,c06_rs,c06_pos)
+    line = line+','+string.build('%1,%2,%3,%4,%5',c06_phase,c06_ref_valid,c06_op_new,c06_op_rt,c06_op_rs)
+    local ff = file.open('06D_G2_EP_initial_summary.csv','append','text')
+    local ll = list
+    ll = list.append(ll,line)
+    file.write(ff,ll)
+    file.close(ff)
+    io.out(string.build('Stage06D EP: step=%1 p=%2 MPa steel_VM=%3 MPa concrete_max=%4 MPa max_zone=%5 status=%6',s05_step,s05_pressure/1.0e6,s05_vm/1.0e6,s05_ct/1.0e6,s05_ct_id,s05_status))
+end
+
+fish define d06_screen
+    s05_status = 'INITIAL_PATH_DIAGNOSTIC_ONLY'
+    if s05_rz > 1.0e-7 then
+        s05_status = 'NOT_CONVERGED'
+        exit
+    endif
+    if s05_rs > 1.0e-7 then
+        s05_status = 'NOT_CONVERGED'
+        exit
+    endif
+    if s05_invalid # 0 then
+        s05_status = 'INVALID_STEEL_STRESS'
+        exit
+    endif
+    if s05_vm >= s05_fy then
+        s05_status = 'STEEL_LIMIT'
+        exit
+    endif
+    if s05_cc >= s05_fc then
+        s05_status = 'CONCRETE_COMPRESSION_SCREEN'
+        exit
+    endif
+    if c06_pos > 0 then
+        s05_status = 'CONTACT_TENSION_REVIEW'
+        exit
+    endif
+end
+
+fish define d06_run
+    if c06_ref_valid # 1 then
+        io.out('STOP: reference missing; do not reset reference')
+        exit
+    endif
+    if s05_nrock # 5760 then
+        io.out('STOP: unexpected rock count')
+        exit
+    endif
+    if s05_ncon # 768 then
+        io.out('STOP: unexpected concrete count')
+        exit
+    endif
+    c06_phase = 'initial_pressurization_EP'
+    s05_pressure = 250000.0
+    s05_step = 1
+    s05_header
+    s05_measure
+    s05_recover
+    c06_measure
+    d06_screen
+    s05_write
+    if s05_status # 'INITIAL_PATH_DIAGNOSTIC_ONLY' then
+        io.out('STOP: starting checkpoint requires review')
+        exit
+    endif
+    local pp = list
+    pp = list.append(pp,500000.0)
+    pp = list.append(pp,750000.0)
+    pp = list.append(pp,800000.0)
+    pp = list.append(pp,850000.0)
+    pp = list.append(pp,900000.0)
+    pp = list.append(pp,1000000.0)
+    pp = list.append(pp,1250000.0)
+    pp = list.append(pp,1500000.0)
+    pp = list.append(pp,2000000.0)
+    pp = list.append(pp,2500000.0)
+    pp = list.append(pp,3000000.0)
+    loop local ii (1,11)
+        s05_step = ii+1
+        s05_pressure = pp(ii)
+        command
+            structure liner apply [-s05_pressure] range group 'Steel'
+            model solve ratio-average 1.0e-7 cycles 100000
+        endcommand
+        s05_measure
+        s05_recover
+        c06_measure
+        d06_screen
+        s05_write
+        io.out(string.build('Zero-pressure reference: new rock=%1; dEpS=%2; dEpT=%3; concrete tensile plastic zones=%4; tensile plastic strain=%5',c06_op_new,c06_op_rs,c06_op_rt,c06_nt,c06_et))
+        if s05_status # 'INITIAL_PATH_DIAGNOSTIC_ONLY' then
+            command
+                model save '06D_G2_EP_initial_stop'
+            endcommand
+            exit loop
+        endif
+        command
+            model save '06D_G2_EP_initial_last_diagnostic'
+        endcommand
+        if s05_pressure = 1000000.0 then
+            command
+                model save '06D_G2_EP_initial_1MPa'
+            endcommand
+        endif
+    endloop
+    io.out(string.build('Stage06D EP: last evaluated=%1 MPa; status=%2; NOT an operational admissibility result',s05_pressure/1.0e6,s05_status))
+end
+[d06_run]

@@ -1,0 +1,108 @@
+; FLAC3D 7.00.126 - CAES G2 polar stress diagnostic
+; Read-only post-processing of the zero-pressure lined baseline state.
+; Restores 05_G2_stop_strength.sav; does not change model stresses.
+; Cross-section center: x=0, z=-110 m.
+; Output: 03_lined_polar_stress_map.csv
+
+model restore '03_lined'
+
+fish define s05_polar_stress_diagnostic
+    local ft_ref = 1.71e6
+    local ff = file.open('03_lined_polar_stress_map.csv','write','text')
+    local head = list
+    head = list.append(head,'zone_id,x_m,z_m,r_m,sigma_r_MPa,sigma_theta_MPa,sigma_y_MPa,tau_rtheta_MPa,sigma1_max_MPa,eta_theta,eta_sigma1')
+    file.write(ff,head)
+
+    local ncon = 0
+    local ntheta = 0
+    local nprin = 0
+    local sumvol = 0.0
+    local sumr_v = 0.0
+    local sumt_v = 0.0
+    local sumy_v = 0.0
+    local maxr = -1.0e30
+    local minr = 1.0e30
+    local maxt = -1.0e30
+    local mint = 1.0e30
+    local maxy = -1.0e30
+    local maxs1 = -1.0e30
+    local maxs1_id = -1
+    local maxt_id = -1
+
+    loop foreach local zz zone.list
+        if zone.isgroup(zz,'Concrete') then
+            if zone.model(zz) # 'null' then
+                local pp = zone.pos(zz)
+                local xx = pp->x
+                local zc_now = pp->z
+                local dx = xx
+                local dz = zc_now + 110.0
+                local rr = math.sqrt(dx*dx+dz*dz)
+
+                if rr > 1.0e-12 then
+                    local cc = dx/rr
+                    local ss = dz/rr
+
+                    local sxx = zone.stress.xx(zz)
+                    local syy = zone.stress.yy(zz)
+                    local szz = zone.stress.zz(zz)
+                    local sxz = zone.stress.xz(zz)
+
+                    ; Transform global x-z stresses to local radial/tangential stresses.
+                    local sr = sxx*cc*cc + szz*ss*ss + 2.0*sxz*cc*ss
+                    local st = sxx*ss*ss + szz*cc*cc - 2.0*sxz*cc*ss
+                    local trt = (szz-sxx)*cc*ss + sxz*(cc*cc-ss*ss)
+                    local s1 = zone.stress.max(zz)
+                    local vv = zone.vol(zz)
+
+                    ncon = ncon + 1
+                    sumvol = sumvol + vv
+                    sumr_v = sumr_v + sr*vv
+                    sumt_v = sumt_v + st*vv
+                    sumy_v = sumy_v + syy*vv
+
+                    maxr = math.max(maxr,sr)
+                    minr = math.min(minr,sr)
+                    maxt = math.max(maxt,st)
+                    mint = math.min(mint,st)
+                    maxy = math.max(maxy,syy)
+
+                    if st >= ft_ref then
+                        ntheta = ntheta + 1
+                    endif
+                    if s1 >= ft_ref then
+                        nprin = nprin + 1
+                    endif
+                    if s1 > maxs1 then
+                        maxs1 = s1
+                        maxs1_id = zone.id(zz)
+                    endif
+                    if st > maxt then
+                        maxt_id = zone.id(zz)
+                    endif
+
+                    local row = string.build('%1,%2,%3,%4,%5,%6,%7,%8,%9,%10,%11',zone.id(zz),xx,zc_now,rr,sr/1.0e6,st/1.0e6,syy/1.0e6,trt/1.0e6,s1/1.0e6,st/ft_ref,s1/ft_ref)
+                    local outrow = list
+                    outrow = list.append(outrow,row)
+                    file.write(ff,outrow)
+                endif
+            endif
+        endif
+    endloop
+
+    file.close(ff)
+
+    io.out(string.build('Concrete zones checked = %1',ncon))
+    io.out(string.build('Zones with sigma_theta >= ft = %1',ntheta))
+    io.out(string.build('Zones with sigma1 >= ft = %1',nprin))
+    io.out(string.build('Sigma_r range = %1 to %2 MPa',minr/1.0e6,maxr/1.0e6))
+    io.out(string.build('Sigma_theta range = %1 to %2 MPa',mint/1.0e6,maxt/1.0e6))
+    io.out(string.build('Volume-weighted mean sigma_r = %1 MPa',sumr_v/sumvol/1.0e6))
+    io.out(string.build('Volume-weighted mean sigma_theta = %1 MPa',sumt_v/sumvol/1.0e6))
+    io.out(string.build('Volume-weighted mean sigma_y = %1 MPa',sumy_v/sumvol/1.0e6))
+    io.out(string.build('Maximum sigma1 = %1 MPa at zone %2',maxs1/1.0e6,maxs1_id))
+    io.out(string.build('Maximum sigma_theta = %1 MPa at zone %2',maxt/1.0e6,maxt_id))
+    io.out('CSV written: 03_lined_polar_stress_map.csv')
+end
+
+[s05_polar_stress_diagnostic]

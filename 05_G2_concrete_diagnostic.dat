@@ -1,0 +1,65 @@
+; FLAC3D 7.00.126 - Diagnose concrete tensile stress at Stage05 stop state
+; Run in the same directory as 05_G2_stop_strength.sav.
+; This script restores the saved 1.00 MPa state and only reads zone stresses.
+; Output: 05_G2_concrete_stress_map.csv
+
+model restore '05_G2_stop_strength'
+
+fish define s05_concrete_diagnostic
+    local ft_ref = 1.71e6
+    local ff = file.open('05_G2_concrete_stress_map.csv','write','text')
+    local ll = list
+    ll = list.append(ll,'zone_id,x_m,y_m,z_m,sigma1_max_MPa,ft_utilization,above_ft')
+    file.write(ff,ll)
+
+    local ncon = 0
+    local nabove = 0
+    local n90 = 0
+    local smax = -1.0e30
+    local zmaxid = -1
+    local xmax = 0.0
+    local ymax = 0.0
+    local zmax = 0.0
+
+    loop foreach local zz zone.list
+        if zone.isgroup(zz,'Concrete') then
+            if zone.model(zz) # 'null' then
+                ncon = ncon + 1
+                local pp = zone.pos(zz)
+                local s1 = zone.stress.max(zz)
+                local eta = s1/ft_ref
+                local exceed = 0
+                if s1 >= ft_ref then
+                    nabove = nabove + 1
+                    exceed = 1
+                endif
+                if s1 >= 0.9*ft_ref then
+                    n90 = n90 + 1
+                endif
+                if s1 > smax then
+                    smax = s1
+                    zmaxid = zone.id(zz)
+                    xmax = pp->x
+                    ymax = pp->y
+                    zmax = pp->z
+                endif
+                local row = string.build('%1,%2,%3,%4,%5,%6,%7',zone.id(zz),pp->x,pp->y,pp->z,s1/1.0e6,eta,exceed)
+                local outlist = list
+                outlist = list.append(outlist,row)
+                file.write(ff,outlist)
+            endif
+        endif
+    endloop
+
+    file.close(ff)
+
+    io.out(string.build('Concrete zones checked = %1',ncon))
+    io.out(string.build('Zones at or above ft = %1',nabove))
+    io.out(string.build('Zones at or above 0.9 ft = %1',n90))
+    io.out(string.build('Maximum sigma1 = %1 MPa',smax/1.0e6))
+    io.out(string.build('Maximum-stress zone ID = %1',zmaxid))
+    io.out(string.build('Maximum-stress zone position = (%1, %2, %3) m',xmax,ymax,zmax))
+    io.out('CSV written: 05_G2_concrete_stress_map.csv')
+end
+
+[s05_concrete_diagnostic]

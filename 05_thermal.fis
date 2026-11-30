@@ -1,0 +1,113 @@
+; Local face lumped steel temperatures (Eq 2-5). Small staggered steps.
+; zone.extra 11 Ts, 12 q_sc mean, 13 q_as mean, 14 dTs.
+; gp.extra 11 weighted dTs sum, 12 area weights.
+fish define thermal_setup
+    global ta_now = tinf
+    global qa_slice = 0.0
+    global qc_slice = 0.0
+    global ts_mean = tinf
+    global energy_residual = 0.0
+    global t_run = 0.0
+    global wall_count = 0
+    loop foreach local z zone.list
+        if zone.face.group(z,3,'WallSlot') = 'InnerWall' then
+            zone.extra(z,11) = tinf
+            zone.extra(z,12) = 0.0
+            zone.extra(z,13) = 0.0
+            zone.extra(z,14) = 0.0
+            wall_count += 1
+        endif
+    end_loop
+    io.out('Thermal wall face count: '+string(wall_count))
+end
+fish define wall_flux(z,side)
+    wall_flux = zone.extra(z,12)
+end
+fish define update_steel
+    qa_slice = 0.0
+    qc_slice = 0.0
+    energy_residual = 0.0
+    ts_mean = 0.0
+    local area_sum = 0.0
+    loop foreach local g gp.list
+        gp.extra(g,11) = 0.0
+        gp.extra(g,12) = 0.0
+    end_loop
+    loop foreach local z zone.list
+        if zone.face.group(z,3,'WallSlot') = 'InnerWall' then
+            local tc = 0.0
+            loop local j (1,4)
+                tc += gp.temp(zone.face.gp(z,3,j))/4.0
+            end_loop
+            local told = zone.extra(z,11)
+            local rate = (has+hsc)/cap_s
+            local teq = (has*ta_now+hsc*tc)/(has+hsc)
+            local e = math.exp(-rate*dtphys)
+            local tnew = teq+(told-teq)*e
+            local tavg = teq+(told-teq)*(1.0-e)/(rate*dtphys)
+            local qa = has*(ta_now-tavg)
+            local qc = hsc*(tavg-tc)
+            local area = zone.face.area(z,3)
+            zone.extra(z,11) = tnew
+            zone.extra(z,12) = qc
+            zone.extra(z,13) = qa
+            zone.extra(z,14) = tnew-told
+            qa_slice += qa*area
+            qc_slice += qc*area
+            ts_mean += tnew*area
+            area_sum += area
+            energy_residual += area*(cap_s*(tnew-told)-(qa-qc)*dtphys)
+            loop local j (1,4)
+                local g = zone.face.gp(z,3,j)
+                gp.extra(g,11) = gp.extra(g,11)+area*(tnew-told)
+                gp.extra(g,12) = gp.extra(g,12)+area
+            end_loop
+        endif
+    end_loop
+    ts_mean = ts_mean/area_sum
+end
+fish define steel_increment
+    loop foreach local n struct.node.list
+        local g = gp.near(struct.node.pos(n))
+        if gp.extra(g,12) > 0.0 then
+            struct.node.temp.increment(n) = gp.extra(g,11)/gp.extra(g,12)
+        endif
+    end_loop
+end
+fish define run_demo
+    global run_ok = 1
+    loop local i (1,thermal_steps)
+        ; DEMO only; replace by real P-T trajectory from Chapter 3.
+        ta_now = tinf+(demo_ta-tinf)*float(i)/float(thermal_steps)
+        pnet_now = pinit-pext+(demo_p-pinit)*float(i)/float(thermal_steps)
+        update_steel
+        command
+            model mechanical active off
+            ; Disable default structural expansion during thermal solve.
+            structure liner property thermal-expansion 0 range group 'Steel'
+            model thermal active on
+            model thermal timestep fix [dtphys]
+            model solve thermal time [dtphys]
+            model thermal active off
+            model mechanical active on
+            structure liner apply [-pnet_now] range group 'Steel'
+        end_command
+        ; Experimental independent temperature increment; verify 04b first.
+        if steel_thermal = 1 then
+            command
+                structure liner property thermal-expansion [ast] range group 'Steel'
+            end_command
+            steel_increment
+        endif
+        command
+            model solve ratio-average [eqtol] cycles [maxcycles]
+        end_command
+        if math.max(zone.mech.ratio.avg,struct.mech.ratio.avg) > eqtol then
+            run_ok = 0
+            io.out('STOP: thermo-mechanical equilibrium not reached.')
+            exit loop
+        endif
+        t_run += dtphys
+        io.out('t='+string(t_run)+' s; Ts='+string(ts_mean)+' K; Qa='+string(qa_slice)+' W; Qc='+string(qc_slice)+' W; residual='+string(energy_residual)+' J')
+    end_loop
+end
